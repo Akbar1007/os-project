@@ -1,0 +1,16 @@
+# Built programs (make clean removes them)
+/server
+/worker
+/client
+*.o
+
+# Runtime state: never in the repository (Details 2, upload checklist 5)
+jobs.log
+out/
+
+# Logs written by the test scripts
+tests/logs/
+
+# Course material kept next to the code, not part of it
+/Term Project*.pdf
+/journal.h
