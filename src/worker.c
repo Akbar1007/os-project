@@ -55,7 +55,7 @@
 struct slot {
     int   in_use;
     char  id[ID_MAX];       /* the job's id, e.g. T14-7 */
-    pid_t pid;              /* the job's shell = its process group id; 0 once reaped */
+    pid_t pid;              /* the job's shell = its process group id */
     int   why;              /* WHY_... : why we killed it */
     int   out_fd;           /* read end of the job's output pipe */
     int   timeout;          /* seconds */
@@ -104,18 +104,26 @@ static void kill_job(int i, int why)
 /* ------------------------------------------------------------ the watcher */
 
 /* One thread per running job: read its output, enforce its timeout, reap it,
- * report it. arg is the slot number. */
+ * report it. arg is the slot number.
+ *
+ * The job is OVER when both are true:
+ *   - its shell has exited (and we reaped it with waitpid), and
+ *   - its output pipe is closed: nothing it started still writes to it.
+ * So "sleep 50 & echo hi" stays RUNNING while that background sleep runs,
+ * and the timeout kills the whole group, sleep included. */
 static void *watch_job(void *arg)
 {
     int i = (int)(intptr_t)arg;
     char output[OUTPUT_MAX];            /* the first 64 KiB of the output */
     char chunk[4096];
     char id[ID_MAX];
-    int length = 0, killed = 0, status = 0, why, fd;
+    int length = 0, status = 0, why, fd, number;
+    int reaped = 0;                     /* 1 once waitpid collected the shell */
+    int output_closed = 0;              /* 1 once the pipe reported EOF */
+    int killed = 0;                     /* 1 once we killed it: time was up */
     long long deadline;
     pid_t pid;
     const char *how;
-    int number;
 
     pthread_mutex_lock(&lock);
     pid = slots[i].pid;
@@ -124,32 +132,48 @@ static void *watch_job(void *arg)
     deadline = now_ms() + 1000LL * slots[i].timeout;    /* the timer starts */
     pthread_mutex_unlock(&lock);
 
-    /* 1. Collect the output until the pipe closes (every process of the job
-     *    has exited or closed it). poll() waits for output OR for the clock. */
     for (;;) {
-        long long left = deadline - now_ms();
+        long long left;
         struct pollfd p;
         ssize_t got;
 
-        if (left <= 0 && !killed) {
+        /* (a) Has the shell exited? Reap it at once: no zombie stays behind.
+         *     WNOHANG: only look, never wait here. */
+        if (!reaped && waitpid(pid, &status, WNOHANG) == pid)
+            reaped = 1;
+
+        /* (b) Is the job over? */
+        if (reaped && output_closed)
+            break;
+
+        /* (c) Is the time up? */
+        left = deadline - now_ms();
+        if (left <= 0) {
+            if (killed)
+                break;                  /* killed 1 s ago and still not over:
+                                           stop waiting for it */
             pthread_mutex_lock(&lock);
             kill_job(i, WHY_TIMEOUT);   /* FAIR: the timer fired: kill + remember */
             pthread_mutex_unlock(&lock);
             killed = 1;
-            deadline = now_ms() + 1000; /* the dying job has 1 s to close the pipe */
+            deadline = now_ms() + 1000; /* the dying job gets 1 s to finish */
             continue;
         }
-        if (left <= 0)
-            break;                      /* killed 1 s ago, pipe still open: give up */
 
+        /* (d) Wait for output, at most 100 ms, then look again. */
+        if (output_closed) {
+            usleep(10 * 1000);          /* shell still running, output closed */
+            continue;
+        }
         p.fd = fd;
         p.events = POLLIN;
-        if (poll(&p, 1, left > 1000 ? 1000 : (int)left) <= 0)
-            continue;                   /* nothing yet: check the clock again */
-
+        if (poll(&p, 1, left < 100 ? (int)left : 100) <= 0)
+            continue;                   /* no output yet */
         got = read(fd, chunk, sizeof chunk);
-        if (got <= 0)
-            break;                      /* EOF: the job closed its output */
+        if (got <= 0) {
+            output_closed = 1;          /* EOF: every writer closed the pipe */
+            continue;
+        }
         if (length < OUTPUT_MAX) {      /* keep the first 64 KiB ... */
             int keep = got;
             if (keep > OUTPUT_MAX - length)
@@ -161,29 +185,10 @@ static void *watch_job(void *arg)
                                            a full pipe and never finish */
     }
     close(fd);                          /* closing rule: done with the pipe */
+    if (!reaped)
+        waitpid(pid, &status, 0);       /* it was killed: this returns at once */
 
-    /* 2. Reap the shell. It may still be running if it closed its output
-     *    early, so keep checking (WNOHANG never blocks), and keep enforcing
-     *    the timeout. The reap and "pid = 0" happen together under the lock,
-     *    so nobody ever kills a group whose leader was already reaped. */
-    for (;;) {
-        pid_t r;
-
-        pthread_mutex_lock(&lock);
-        r = waitpid(pid, &status, WNOHANG);
-        if (r == pid || r < 0)
-            slots[i].pid = 0;           /* reaped: no zombie */
-        if (r == 0 && !killed && now_ms() >= deadline) {
-            kill_job(i, WHY_TIMEOUT);
-            killed = 1;
-        }
-        pthread_mutex_unlock(&lock);
-        if (r != 0)
-            break;
-        usleep(10 * 1000);
-    }
-
-    /* 3. Decide what really happened, free the slot, report. All under the
+    /* Decide what really happened, free the slot, report. All under the
      *    lock: the slot is free BEFORE the server hears about it, so the
      *    server's next RUN always finds a free slot here. */
     pthread_mutex_lock(&lock);
@@ -366,7 +371,7 @@ static void *signal_thread(void *arg)
 int main(int argc, char *argv[])
 {
     char line[MSG_MAX], id[ID_MAX];
-    int port, timeout, pos, tries;
+    int port, timeout, pos, tries, fd;
     struct timeval send_limit = { 1, 0 };   /* 1 second */
     pthread_t tid;
 
@@ -389,10 +394,12 @@ int main(int argc, char *argv[])
     sigaddset(&stop_signals, SIGTERM);
     sigaddset(&stop_signals, SIGINT);
     pthread_sigmask(SIG_BLOCK, &stop_signals, NULL);
+    pthread_create(&tid, NULL, signal_thread, NULL);
+    pthread_detach(tid);
 
     /* The server may have been started a moment ago and still be reading its
      * journal: try for up to 5 seconds before giving up. */
-    for (tries = 0; (server_fd = net_connect(argv[1], port)) < 0; tries++) {
+    for (tries = 0; (fd = net_connect(argv[1], port)) < 0; tries++) {
         if (tries == 50) {
             fprintf(stderr, "worker: cannot connect to %s:%d\n", argv[1], port);
             return 1;
@@ -402,19 +409,20 @@ int main(int argc, char *argv[])
 
     /* A send never waits more than 1 s: reporting is best effort and must
      * never make the worker hang (for example while shutting down). */
-    setsockopt(server_fd, SOL_SOCKET, SO_SNDTIMEO, &send_limit, sizeof send_limit);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_limit, sizeof send_limit);
 
-    if (net_send_line(server_fd, "HELLO %d", K) != 0) {
+    pthread_mutex_lock(&lock);
+    server_fd = fd;                     /* other threads read it under the lock */
+    pthread_mutex_unlock(&lock);
+
+    if (net_send_line(fd, "HELLO %d", K) != 0) {
         fprintf(stderr, "worker: cannot talk to %s:%d\n", argv[1], port);
         return 1;
     }
     printf("worker: connected to %s:%d, K=%d\n", argv[1], port, K);
 
-    pthread_create(&tid, NULL, signal_thread, NULL);
-    pthread_detach(tid);
-
     /* The main loop: one line from the server at a time. */
-    while (net_read_line(server_fd, line, sizeof line) >= 0) {
+    while (net_read_line(fd, line, sizeof line) >= 0) {
         /* RUN <id> <timeout> <command>: %n tells where the command starts */
         if (sscanf(line, "RUN %31s %d%n", id, &timeout, &pos) == 2 && line[pos] == ' ')
             run_job(id, timeout, line + pos + 1);
@@ -424,12 +432,18 @@ int main(int argc, char *argv[])
             fprintf(stderr, "worker: server says: %s\n", line + 4);
     }
 
-    /* The connection is gone (the server died or closed it). Stop the same
-     * way as on SIGTERM: kill, reap, (try to) report, exit. The main thread
-     * must not return from main(): that would exit at once, before the jobs
-     * are killed. So it waits here until signal_thread calls exit(). */
-    printf("worker: lost the connection to the server\n");
-    kill(getpid(), SIGTERM);
+    /* The connection is gone. If we are not stopping already (after a BYE
+     * the server closes it, that is normal), the server died: stop the same
+     * way as on SIGTERM - kill, reap, (try to) report, exit.
+     * The main thread must not return from main(): that would exit at once,
+     * before the jobs are killed. So it waits here until signal_thread calls
+     * exit(). */
+    pthread_mutex_lock(&lock);
+    if (!stopping) {
+        printf("worker: lost the connection to the server\n");
+        kill(getpid(), SIGTERM);        /* -> signal_thread */
+    }
+    pthread_mutex_unlock(&lock);
     for (;;)
         pause();
 }

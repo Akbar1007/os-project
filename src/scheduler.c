@@ -197,8 +197,12 @@ static int handle_result(int w, int fd, const char *line)
         state = ST_KILLED_TIMEOUT;
     else if (strcmp(how, "SIGNAL") == 0)
         state = ST_KILLED_SIGNAL;
-    else
+    else if (strcmp(how, "CANCELLED") == 0)
         state = ST_CANCELLED;
+    else {
+        free(output);
+        return -1;                      /* not our protocol: drop this worker */
+    }
 
     pthread_mutex_lock(&table_lock);
     if (workers[w].free_slots < workers[w].slots)

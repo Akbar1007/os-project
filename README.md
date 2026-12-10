@@ -75,7 +75,8 @@ Two virtual machines on one laptop (bridged networking) are accepted too (Detail
 - **Durability and recovery.** Every change is first appended to `jobs.log` (and fsync'ed),
   then applied to the table, then answered. At start the server replays `jobs.log`, puts
   RUNNING jobs back to QUEUED, and continues with the next id. Each finished job's output is
-  in `out/<id>.out`.
+  in `out/<id>.out`. When a worker leaves (BYE, crash or `kill -9`), the jobs it was still
+  running go back to the queue and run again on the next free worker.
 
 ### Limits we chose
 
@@ -83,6 +84,11 @@ Two virtual machines on one laptop (bridged networking) are accepted too (Detail
 - A command is at most 3900 bytes (it must fit in one journal line of 4095 bytes).
 - A worker runs at most 64 jobs at once (K ≤ 64).
 - A cancelled job has no output: `fetch` prints nothing and exits 0.
+- A job is over when its shell has exited **and** its output pipe is closed. So
+  `sleep 50 & echo hi` stays RUNNING while the background `sleep` runs, and a timeout kills
+  the whole process group, background children included.
+- On SIGTERM a worker kills its running jobs; they are reported as `KILLED SIGNAL 9`.
+  If the worker loses the server, it does the same and exits (restart it by hand).
 
 ### `jobs.log` line format
 
