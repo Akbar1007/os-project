@@ -379,8 +379,12 @@ int main(int argc, char *argv[])
         fprintf(stderr, "usage: %s <server-host> <server-port> [K]\n", argv[0]);
         return 1;
     }
-    if (argc == 4)
-        K = atoi(argv[3]);
+    if (argc == 4) {
+        char *end;
+        K = (int)strtol(argv[3], &end, 10);
+        if (*argv[3] == '\0' || *end != '\0')
+            K = 0;                      /* not a whole number: rejected below */
+    }
     if (K < 1 || K > K_MAX) {
         fprintf(stderr, "worker: K must be 1..%d\n", K_MAX);
         return 1;
