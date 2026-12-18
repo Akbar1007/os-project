@@ -28,7 +28,15 @@ client: src/client.c $(COMMON)
 test: all
 	./tests/run_rows.sh
 
+# make hygiene: the zombie and descriptor checks
+hygiene: all
+	./tests/hygiene.sh
+
+# make trace: the policy trace for the report
+trace: all
+	./tests/policy_trace.sh
+
 clean:
 	rm -f server worker client
 
-.PHONY: all test clean
+.PHONY: all test hygiene trace clean
