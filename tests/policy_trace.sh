@@ -43,6 +43,9 @@ echo "t=11  submitted P1=$P1 (priority 1) and P5=$P5 (priority 5)"
 sleep 3
 
 echo
+echo "Rule: effective priority = priority + seconds waited / 5, at most 9;"
+echo "      the highest runs next, and on a tie the older job wins."
+echo
 echo "The server's dispatch decisions (the trace):"
 grep "sent to worker" server.log | sed 's/^/  /'
 
