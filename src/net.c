@@ -3,13 +3,11 @@
  * Component: Protocol and client
  * Owner:     Axmatov Izzatillo (U2410040)
  *
- * FAIR questions this file answers:
- *   "One write is not one read. Where do you handle that?"
- *       -> net_read_line() and net_read_exact() loop until they have it all;
- *          net_send_all() loops until the kernel took every byte.
- *   "A client dies half way through a submit. Where does your read loop
- *    handle that?"  -> net_read_line(): read() returns 0 before the '\n',
- *          so it returns -1 and the server drops the half request.
+ * One write() on one side is not one read() on the other side, so
+ * net_read_line() and net_read_exact() loop until they have it all, and
+ * net_send_all() loops until the kernel took every byte.
+ * If the other side dies half way through a line, read() returns 0 before
+ * the '\n': net_read_line() then returns -1 and the half request is dropped.
  */
 #include <errno.h>
 #include <netdb.h>
@@ -132,7 +130,7 @@ int net_read_line(int fd, char *buf, int size)
     for (;;) {
         ssize_t got = read(fd, &c, 1);
         if (got == 0)
-            return -1;                  /* FAIR: the other side closed before '\n' */
+            return -1;                  /* the other side closed before '\n' */
         if (got < 0) {
             if (errno == EINTR)
                 continue;

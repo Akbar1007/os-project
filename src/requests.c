@@ -8,11 +8,9 @@
  * copy what we need, unlock, and only then answer the client. We never talk
  * to a client while holding the lock: a slow client must not stop the others.
  *
- * FAIR questions this file answers:
- *   "Where is the answer sent only after the journal has the job?"
- *       -> do_submit(): jobs_submit() returns after the SUBMIT line is on the
- *          disk; net_send_line(fd, "OK ...") comes after it.
- *   "A client sends garbage / a bad timeout?" -> it gets "ERR <reason>".
+ * In do_submit(), jobs_submit() returns only after the SUBMIT line is on the
+ * disk, and net_send_line(fd, "OK ...") comes after it. A malformed request,
+ * or a timeout or priority out of range, gets "ERR <reason>".
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,7 +52,7 @@ static void do_submit(int fd, const char *line)
     }
 
     pthread_mutex_lock(&table_lock);
-    j = jobs_submit(command, timeout, priority);    /* FAIR: journaled here */
+    j = jobs_submit(command, timeout, priority);    /* journaled here */
     if (j != NULL) {
         snprintf(id, sizeof id, "%s", j->id);
         printf("server: job %s accepted (timeout %d s, priority %d): %s\n",
@@ -66,7 +64,7 @@ static void do_submit(int fd, const char *line)
     if (j == NULL)
         net_send_line(fd, "ERR the job could not be saved");
     else
-        net_send_line(fd, "OK %s", id); /* FAIR: answered only after the journal */
+        net_send_line(fd, "OK %s", id); /* answered only after the journal */
 }
 
 /* STATUS <id> */

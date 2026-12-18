@@ -1,7 +1,6 @@
 #!/bin/bash
 # load8.sh - starts EIGHT clients at the same moment against a running server,
-# then waits until all eight jobs are finished. Good for the fair: "start
-# eight clients at once".
+# then waits until all eight jobs are finished.
 #
 # Component: Operations and report (testing and load)
 # Owner:     Alisherov Sarvar (U2410027)

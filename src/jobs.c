@@ -13,17 +13,13 @@
  *   SUBMIT T14-7 10 0 1765000000 sort big.txt   (id timeout priority time command)
  *   STATE T14-7 DONE 0                          (id and the new state)
  *
- * FAIR questions this file answers:
- *   "Show the line that is written before the answer."
- *       -> jobs_submit() and set_state(): journal_append() comes first;
- *          the caller answers the client only after these return.
- *   "Why does apply_line never write to the journal?"
- *       -> at start we replay the journal with apply_line alone; if it wrote,
- *          every line would be written a second time.
- *   "kill -9 vs a power cut?"  -> kill -9 ends the server, not the OS: bytes
- *       already given to the OS with write() still reach the disk. A power cut
- *       ends the OS too: only fsync (inside journal_append) protects us there.
- *   "I cancel a running job. Which processes notice, and how?" -> jobs_cancel().
+ * In jobs_submit() and set_state(), journal_append() comes first; the
+ * caller answers the client only after these return.
+ * apply_line() never writes to the journal: at start we replay the journal
+ * with apply_line() alone; if it wrote, every line would be written twice.
+ * kill -9 ends the server, not the OS: bytes already given to the OS with
+ * write() still reach the disk. A power cut ends the OS too: only the fsync
+ * inside journal_append() protects us there.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -218,7 +214,7 @@ struct job *jobs_submit(const char *command, int timeout, int priority)
     output_path(id, path, sizeof path);
     unlink(path);
 
-    /* FAIR: write first ... */
+    /* write first ... */
     if (journal_append(journal_fd, line) != 0) {
         highest = n;    /* this id is used up anyway: the line may still have
                            reached the file, and an id is never issued twice */
@@ -228,7 +224,7 @@ struct job *jobs_submit(const char *command, int timeout, int priority)
     return jobs[n];                     /* ... and the caller answers last */
 }
 
-/* FAIR: THE one function that changes a job's state. */
+/* THE one function that changes a job's state. */
 int set_state(struct job *j, enum job_state state, int value)
 {
     char line[JOURNAL_LINE], text[64];
@@ -267,7 +263,7 @@ int jobs_finish(struct job *j, enum job_state state, int value,
     return set_state(j, state, value);
 }
 
-/* FAIR: "I cancel a running job. Which processes notice, and how?"
+/* What happens when a running job is cancelled:
  *   1. this server thread journals CANCELLED (set_state) and the client is
  *      answered right after;
  *   2. the server sends "CANCEL <id>" to the worker running it

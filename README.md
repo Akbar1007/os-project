@@ -5,8 +5,7 @@
 
 ## Who owns what
 
-Every file belongs to exactly one component. The owner is the person the examiner
-questions about that code at the fair, and the one who changes it live.
+Every file belongs to exactly one component, and every component has one owner.
 
 | Component | Owner | Files |
 |---|---|---|
@@ -46,7 +45,7 @@ Needs only `build-essential` on Ubuntu 22.04 / 24.04.
 | server unreachable | `client: cannot connect to <host>:<port>` on stderr | 3 |
 | bad arguments, other errors | a message on stderr | 1 |
 
-### Two machines (required at the fair)
+### Two machines
 
 1. On the server machine: `ip a` and read the `inet` address of the network interface
    (not `lo`), for example `192.168.1.23`. Start `./server 5000` there.
@@ -108,7 +107,4 @@ tests/policy_trace.sh    # a trace that shows priority and aging at work
 
 `PORT=5050 tests/run_rows.sh` uses another port. Logs go to `tests/logs/`.
 
-## Preparing for the fair
-
-Each file starts with a comment block naming its component and owner. Lines the examiner is
-likely to ask about are marked `FAIR:` — run `grep -n FAIR src/*.c` to find yours.
+Each file starts with a comment block naming its component and owner.

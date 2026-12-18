@@ -14,13 +14,11 @@
  *   Clients that connect during step 2 wait in the listen queue; nobody is
  *   served before the job table is back.
  *
- * FAIR questions this file answers:
- *   "A client connects and says nothing for ten seconds. Is anyone blocked?"
- *       -> no: every connection gets its own thread (main loop below), and
- *          only that thread waits for the silent client.
- *   "What happens on SIGTERM?" -> signal_thread().
- *   "Where do you close a finished connection?" -> connection_thread(), the
- *       one close(fd) at its end; every path goes through it.
+ * Every connection gets its own thread (the accept loop in main), so a
+ * client that connects and says nothing blocks only its own thread.
+ * SIGTERM and SIGINT are handled in signal_thread(). A finished connection
+ * is closed by the one close(fd) at the end of connection_thread(); every
+ * path goes through it.
  */
 #include <signal.h>
 #include <stdint.h>

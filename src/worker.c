@@ -21,12 +21,10 @@
  * WHY WE KILLED A JOB is remembered in its slot (slot->why), because
  * waitpid() cannot tell a timeout from a cancel from a kill by someone else.
  *
- * FAIR questions this file answers:
- *   "Which line turns a timeout kill into KILLED, not DONE 0?"
- *       -> in watch_job(): "if (why == WHY_TIMEOUT)" is checked before
- *          WIFEXITED, and the server maps TIMEOUT to KILLED TIMEOUT.
- *   "No zombies?" -> every child is reaped by waitpid() in its own watcher.
- *   "Which processes notice a cancel?" -> cancel_job() and jobs.c.
+ * In watch_job(), "if (why == WHY_TIMEOUT)" is checked before WIFEXITED, so
+ * a timeout kill is reported as TIMEOUT (KILLED TIMEOUT on the server), never
+ * as DONE. Every child is reaped by waitpid() in its own watcher thread, so
+ * no zombies are left. A cancel from the server is handled by cancel_job().
  */
 #define _GNU_SOURCE                     /* for pipe2() in <unistd.h> */
 #include <errno.h>
@@ -153,7 +151,7 @@ static void *watch_job(void *arg)
                 break;                  /* killed 1 s ago and still not over:
                                            stop waiting for it */
             pthread_mutex_lock(&lock);
-            kill_job(i, WHY_TIMEOUT);   /* FAIR: the timer fired: kill + remember */
+            kill_job(i, WHY_TIMEOUT);   /* the timer fired: kill + remember */
             pthread_mutex_unlock(&lock);
             killed = 1;
             deadline = now_ms() + 1000; /* the dying job gets 1 s to finish */
@@ -193,7 +191,7 @@ static void *watch_job(void *arg)
      *    server's next RUN always finds a free slot here. */
     pthread_mutex_lock(&lock);
     why = slots[i].why;
-    if (why == WHY_TIMEOUT) {           /* FAIR: our timeout kill -> KILLED TIMEOUT */
+    if (why == WHY_TIMEOUT) {           /* our timeout kill -> KILLED TIMEOUT */
         how = "TIMEOUT";
         number = 0;
     } else if (why == WHY_CANCEL) {     /* our cancel kill -> CANCELLED */
@@ -226,7 +224,7 @@ static void start_child(int pipe_write_end, const char *command)
     sigset_t none;
     int devnull;
 
-    setpgid(0, 0);                      /* FAIR: my own process group */
+    setpgid(0, 0);                      /* my own process group */
 
     /* The worker blocks SIGTERM and SIGINT, and a blocked set survives exec.
      * Give the job a normal signal mask, as in a terminal. */

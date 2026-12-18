@@ -11,14 +11,12 @@
  *
  * POLICY: priority with aging (see effective_priority and pick_next_job).
  *
- * FAIR questions this file answers:
- *   "Switch to priority now. What starves, and what stops it?"
- *       -> low priority jobs starve while higher ones keep arriving; aging
- *          (effective_priority) stops it. Set AGING_STEP_SEC (scheduler.h)
- *          to 1000000 to switch aging off and watch a priority-0 job starve.
- *   "Where is the dispatch decision?" -> dispatch() and pick_next_job().
- *   "Where is the trace for the report?" -> the "sent to worker" line that
- *       dispatch() prints for every decision (tests/policy_trace.sh).
+ * With plain priority, low priority jobs starve while higher ones keep
+ * arriving; aging (effective_priority) stops that. Setting AGING_STEP_SEC
+ * (scheduler.h) to 1000000 switches aging off.
+ * The dispatch decision is made in dispatch() and pick_next_job(). dispatch()
+ * prints one "sent to worker" line for every decision: this is the trace
+ * that tests/policy_trace.sh collects.
  */
 #include <stdio.h>
 #include <string.h>
@@ -124,7 +122,7 @@ void dispatch(void)
         j->worker = w;
         workers[w].free_slots--;
 
-        /* FAIR: the trace line - which job, to whom, and why it won. */
+        /* The trace line: which job, to which worker, and why it won. */
         printf("server: job %s sent to worker %d (priority %d, waited %ld s, effective %d)\n",
                j->id, workers[w].number, j->priority, now - j->submitted,
                effective_priority(j, now));
