@@ -11,7 +11,7 @@ Every file belongs to exactly one component, and every component has one owner.
 |---|---|---|
 | Protocol and client | Axmatov Izzatillo (U2410040) | `src/protocol.h`, `src/net.h`, `src/net.c`, `src/client.c`, `src/requests.h`, `src/requests.c` |
 | Scheduler and policy | Anvarov Abdulmajid (U2410033) | `src/scheduler.h`, `src/scheduler.c`, `tests/policy_trace.sh` |
-| Worker and limits | Amirshox Axmedov (U2410044) | `src/worker.c` |
+| Worker and limits | Amirshoh Akhmedov (U2410044) | `src/worker.c` |
 | Durability and recovery | Akbar Axmedov (U2410041) | `src/jobs.h`, `src/jobs.c`, `src/journal.h` (the given file, unchanged) |
 | Operations and report (team of five: also testing and load) | Alisherov Sarvar (U2410027) | `Makefile`, `src/server.c`, `README.md`, `.gitignore`, `report.pdf`, `tests/run_rows.sh`, `tests/load8.sh`, `tests/hygiene.sh` |
 

@@ -2,7 +2,7 @@
  * cancel, honest exit status, no zombies.
  *
  * Component: Worker and limits
- * Owner:     Amirshox Axmedov (U2410044)
+ * Owner:     Amirshoh Akhmedov (U2410044)
  *
  * Usage: ./worker <server-host> <server-port> [K]     (K = jobs at once, default 1)
  *
