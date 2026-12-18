@@ -32,7 +32,8 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: client <host> <port> submit \"<command>\" <timeout> [priority]\n"
-            "       client <host> <port> status|cancel|fetch <id>\n");
+            "       client <host> <port> status|cancel|fetch <id>\n"
+            "exit codes: 0 ok, 1 no or error, 2 unknown id, 3 cannot connect\n");
     exit(EXIT_NO);
 }
 
